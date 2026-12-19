@@ -1,0 +1,141 @@
+# Post-quantum TLS demo: PostgreSQL 18 vs Oracle AI Database 26ai Free.
+#
+#   docker compose up --build
+#
+# Both databases accept only TLS 1.3 connections whose key exchange is a hybrid
+# ML-KEM group (X25519MLKEM768 etc.); plaintext and classical-only clients are refused.
+
+name: pq-db-demo
+
+x-pq-client-tls: &pq-client-tls
+  # Offer ONLY hybrid post-quantum groups (JDK 27+, JEP 527). If the handshake succeeds,
+  # the session key was established with ML-KEM. Remove to use the JDK default list
+  # (X25519MLKEM768 first, with classical fallbacks).
+  JAVA_TOOL_OPTIONS: >-
+    -Djdk.tls.namedGroups=X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024
+    -Djdk.tls.client.protocols=TLSv1.3
+
+services:
+  # One-shot: generates the PostgreSQL CA + server certificate into the shared volume.
+  certs-init:
+    image: postgres:18-trixie   # Debian 13: ships OpenSSL 3.5 (see the postgres service)
+    user: root
+    entrypoint: ["/bin/sh", "/scripts/gen-certs.sh"]
+    volumes:
+      - certs:/certs
+      - ./docker/certs/gen-certs.sh:/scripts/gen-certs.sh:ro
+
+  postgres:
+    # Pinned to Debian 13 (trixie): PostgreSQL uses the OS OpenSSL library, and ML-KEM needs
+    # OpenSSL 3.5+. Debian 12 (bookworm) ships 3.0 and PostgreSQL would refuse to start with
+    # the ssl_groups below ("could not set group names specified in ssl_groups").
+    image: postgres:18-trixie
+    depends_on:
+      certs-init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: pqdemo
+      POSTGRES_USER: pqdemo
+      POSTGRES_PASSWORD: pqdemo
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/postgres/server.crt
+      - -c
+      - ssl_key_file=/certs/postgres/server.key
+      - -c
+      - ssl_ca_file=/certs/postgres/ca.crt
+      # TLS 1.3 only: the ML-KEM groups exist only in TLS 1.3.
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      # PostgreSQL 18+: list of key exchange groups handed to OpenSSL. Only hybrid
+      # post-quantum groups are allowed, so classical-only clients fail the handshake.
+      # (PostgreSQL 18's default is "X25519:prime256v1", which is NOT post-quantum.)
+      - -c
+      - ssl_groups=X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024
+      # PostgreSQL 18+: TLS 1.3 cipher suites. AES-256 keeps a 128-bit margin against Grover.
+      - -c
+      - ssl_tls13_ciphers=TLS_AES_256_GCM_SHA384
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - log_connections=authorization
+    volumes:
+      - certs:/certs:ro
+      - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pqdemo -d pqdemo"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  oracle:
+    # Oracle AI Database 26ai Free, release update 23.26.4. The "full" variant ships the JDK
+    # that orapki needs. TLS_KEY_EXCHANGE_GROUPS (ML-KEM / hybrid) is a 26ai feature.
+    image: gvenzl/oracle-free:23.26.4-full
+    depends_on:
+      certs-init:
+        condition: service_completed_successfully
+    environment:
+      ORACLE_PASSWORD: OracleSysPassw0rd
+      APP_USER: pqdemo
+      APP_USER_PASSWORD: pqdemo
+      ORACLE_WALLET_PASSWORD: DemoWalletPassw0rd1
+    volumes:
+      - certs:/certs
+      - ./docker/oracle/startdb:/container-entrypoint-startdb.d:ro
+    ports:
+      - "2484:2484"               # TCPS only; plain TCP 1521 is disabled by the startup script
+    healthcheck:
+      # Healthy only once the database is open AND the PQ TLS startup script has finished.
+      test: ["CMD", "/opt/oracle/healthcheck.sh"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+      start_period: 60s
+
+  # Independent check with OpenSSL 3.5: prints the negotiated group for each database
+  # and confirms that classical-only (non-PQ) clients are rejected.
+  tls-probe:
+    image: postgres:18-trixie   # Debian 13: ships OpenSSL 3.5 (see the postgres service)
+    entrypoint: ["/bin/sh", "/scripts/tls-probe.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      oracle:
+        condition: service_healthy
+    volumes:
+      - certs:/certs:ro
+      - ./docker/probe/tls-probe.sh:/scripts/tls-probe.sh:ro
+
+  # The demo app: writes and reads sample rows in both databases over PQC TLS.
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      oracle:
+        condition: service_healthy
+    environment:
+      <<: *pq-client-tls
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DATABASE: pqdemo
+      PG_USER: pqdemo
+      PG_PASSWORD: pqdemo
+      PG_CA_CERT: /certs/postgres/ca.crt
+      ORACLE_HOST: oracle
+      ORACLE_PORT: "2484"
+      ORACLE_SERVICE: FREEPDB1
+      ORACLE_USER: pqdemo
+      ORACLE_PASSWORD: pqdemo
+      ORACLE_SERVER_CERT: /certs/oracle/server.crt
+    volumes:
+      - certs:/certs:ro
+
+volumes:
+  certs:

@@ -45,7 +45,7 @@ public class PostgresDemo implements DatabaseDemo {
         props.setProperty("user", user);
         props.setProperty("password", password);
         props.setProperty("ssl", "true");
-        props.setProperty("sslmode", "verify-full");          // TLS required + CA and hostname checks
+        props.setProperty("sslmode", "verify-full"); // TLS required + CA and hostname checks
         props.setProperty("sslrootcert", caCertPath);
         props.setProperty("sslfactory", PqPgSslSocketFactory.class.getName());
         props.setProperty("ApplicationName", "pq-db-demo");
@@ -74,12 +74,12 @@ public class PostgresDemo implements DatabaseDemo {
     @Override
     public String createTableSql() {
         return """
-                CREATE TABLE IF NOT EXISTS pq_demo_customer (
-                    id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                    full_name   VARCHAR(100)   NOT NULL,
-                    email       VARCHAR(200)   NOT NULL,
-                    balance     NUMERIC(12, 2) NOT NULL,
-                    created_at  TIMESTAMP      DEFAULT CURRENT_TIMESTAMP NOT NULL
-                )""";
+ CREATE TABLE IF NOT EXISTS pq_demo_customer (
+ id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ full_name VARCHAR(100) NOT NULL,
+ email VARCHAR(200) NOT NULL,
+ balance NUMERIC(12, 2) NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+ )""";
     }
 }

@@ -47,7 +47,7 @@ public class OracleDemo implements DatabaseDemo {
 
         Properties props = new Properties();
         props.setProperty("oracle.net.ssl_version", "1.3");
-        props.setProperty("oracle.net.ssl_server_dn_match", "true");   // server cert must match host "oracle"
+        props.setProperty("oracle.net.ssl_server_dn_match", "true"); // server cert must match host "oracle"
         props.setProperty("oracle.net.ssl_cipher_suites", "(TLS_AES_256_GCM_SHA384)");
 
         OracleDataSource ds = new OracleDataSource();
@@ -78,12 +78,12 @@ public class OracleDemo implements DatabaseDemo {
     @Override
     public String createTableSql() {
         return """
-                CREATE TABLE IF NOT EXISTS pq_demo_customer (
-                    id          NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                    full_name   VARCHAR2(100)  NOT NULL,
-                    email       VARCHAR2(200)  NOT NULL,
-                    balance     NUMBER(12, 2)  NOT NULL,
-                    created_at  TIMESTAMP      DEFAULT CURRENT_TIMESTAMP NOT NULL
-                )""";
+ CREATE TABLE IF NOT EXISTS pq_demo_customer (
+ id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ full_name VARCHAR2(100) NOT NULL,
+ email VARCHAR2(200) NOT NULL,
+ balance NUMBER(12, 2) NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+ )""";
     }
 }
